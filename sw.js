@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'roadtrip-shell-v15';
+const CACHE_NAME = 'roadtrip-shell-v16';
 const SHELL_URLS = [
   './',
   './index.html',

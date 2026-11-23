@@ -164,6 +164,15 @@ summary:focus-visible {
   .landing-links { display: none; }
 }
 
+@media (max-width: 520px) {
+  .landing-nav { padding: 10px 12px; gap: 8px; }
+  .landing-nav .brand-mark { width: 32px; height: 32px; }
+  .landing-nav .brand-name { font-size: 0.96rem; }
+  .landing-nav .brand-tag { display: none; }
+  .landing-nav-actions { gap: 6px; flex-shrink: 0; }
+  .landing-nav-actions .btn { white-space: nowrap; padding: 7px 10px; font-size: 0.78rem; }
+}
+
 .landing-hero {
   display: grid;
   grid-template-columns: 1.15fr 0.85fr;

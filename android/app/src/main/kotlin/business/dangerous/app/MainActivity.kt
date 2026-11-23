@@ -21,6 +21,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
@@ -36,6 +37,7 @@ import org.json.JSONObject
 
 class MainActivity : AppCompatActivity() {
 
+    private lateinit var rootContainer: FrameLayout
     private lateinit var webView: WebView
     private lateinit var assetLoader: WebViewAssetLoader
     private var webReady = false
@@ -88,13 +90,6 @@ class MainActivity : AppCompatActivity() {
 
         assetLoader = WebViewAssetLoader.Builder()
             .setDomain("dangerous.business")
-            .addPathHandler("/vendor/", WebViewAssetLoader.AssetsPathHandler(this))
-            .addPathHandler("/", WebViewAssetLoader.AssetsPathHandler(this))
-            .build()
-
-        // Ensure assets/www/ maps cleanly to / by wrapping custom path handler
-        assetLoader = WebViewAssetLoader.Builder()
-            .setDomain("dangerous.business")
             .addPathHandler("/vendor/") { path ->
                 openAssetResponse("vendor/$path")
             }
@@ -104,11 +99,25 @@ class MainActivity : AppCompatActivity() {
             }
             .build()
 
+        rootContainer = FrameLayout(this).apply {
+            setBackgroundColor(Color.parseColor("#07080D"))
+        }
         webView = WebView(this)
-        setContentView(webView)
+        rootContainer.addView(
+            webView,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+        setContentView(rootContainer)
 
-        ViewCompat.setOnApplyWindowInsetsListener(webView) { v, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
+        ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { v, insets ->
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or
+                    WindowInsetsCompat.Type.displayCutout() or
+                    WindowInsetsCompat.Type.ime()
+            )
             v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             insets
         }
@@ -195,7 +204,6 @@ class MainActivity : AppCompatActivity() {
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
-            databaseEnabled = true
             setGeolocationEnabled(true)
             allowFileAccess = false
             allowContentAccess = false
@@ -333,6 +341,7 @@ class MainActivity : AppCompatActivity() {
             else -> "#07080D" to false
         }
         val colorInt = Color.parseColor(bgHex)
+        rootContainer.setBackgroundColor(colorInt)
         window.decorView.setBackgroundColor(colorInt)
         webView.setBackgroundColor(colorInt)
         @Suppress("DEPRECATION")

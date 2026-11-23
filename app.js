@@ -863,6 +863,7 @@
     initMap();
     renderAll();
     syncStateToUrl(null);
+    window.scrollTo(0, 0);
     if (toastMessage) showToast(toastMessage);
 
     if (appState.modules.locations && appState.location.lat != null && appState.trip.destination) {
@@ -3390,9 +3391,8 @@
       if (!rawUrl) return;
       try {
         const u = new URL(rawUrl);
-        suppressHashEvent = true;
+        suppressHashEvent = false;
         window.history.replaceState(null, '', window.location.pathname + u.search + u.hash);
-        setTimeout(() => { suppressHashEvent = false; }, 50);
         handleHashRoute();
       } catch {}
     };
