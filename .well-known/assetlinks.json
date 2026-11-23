@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "business.dangerous.app",
+      "sha256_cert_fingerprints": [
+        "28:7E:A1:FD:65:27:AD:36:E8:1E:09:DE:FA:E6:0D:97:A5:5C:44:03:FB:FD:D5:C5:FC:F6:A1:3B:E5:99:E3:2F"
+      ]
+    }
+  }
+]

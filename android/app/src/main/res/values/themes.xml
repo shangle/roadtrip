@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.DangerousBusiness" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="android:windowBackground">@color/db_bg</item>
+    </style>
+    <color name="db_bg">#07080D</color>
+</resources>

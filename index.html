@@ -16,7 +16,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-  <link rel="stylesheet" href="./styles.css?v=14">
+  <link rel="stylesheet" href="./styles.css?v=15">
 </head>
 <body>
   <div class="ambient-glow"></div>
@@ -496,6 +496,7 @@ big t.text sub=t.formattedDate badge=t.badge</pre>
         <input id="unlock-password-input" class="input input-lg" style="text-align:center;" type="password" aria-label="Trip Passcode" autocomplete="current-password" placeholder="Passcode..." required>
         <div id="unlock-error" class="error-banner hidden">Incorrect passcode. Please try again.</div>
         <button class="btn btn-lime btn-full btn-xl" style="margin-top:12px;" type="submit">Unlock Trip →</button>
+        <button id="unlock-biometric-btn" class="btn btn-purple btn-full hidden" style="margin-top:10px;" type="button">🔐 Unlock with Fingerprint / Face</button>
       </form>
       <button id="unlock-back-home-btn" class="subtle-pill-btn" style="margin-top:14px;" type="button">← Back to Landing Page</button>
     </div>
@@ -1152,6 +1153,28 @@ big t.text sub=t.formattedDate badge=t.badge</pre>
         <div id="settings-backups-list" class="backups-list"></div>
       </div>
 
+      <div id="android-native-settings" class="hidden" style="margin-bottom:16px; padding-top:12px; border-top:1px solid var(--border);">
+        <label class="field-label">📱 Android Native Features</label>
+        <div class="wiz-module-grid">
+          <button id="android-notif-toggle-btn" class="wiz-mod-toggle" type="button">
+            <div class="wiz-mod-ico">🔔</div>
+            <div class="wiz-mod-body">
+              <div class="wiz-mod-name">Persistent Roadtrip Notification</div>
+              <div class="wiz-mod-desc">Live ETA + 1-tap Update GPS, Drop Pin &amp; Share in notification shade</div>
+            </div>
+            <div class="wiz-mod-check">✓</div>
+          </button>
+          <button id="android-liveweb-toggle-btn" class="wiz-mod-toggle" type="button">
+            <div class="wiz-mod-ico">🌐</div>
+            <div class="wiz-mod-body">
+              <div class="wiz-mod-name">Live Web Sync Mode</div>
+              <div class="wiz-mod-desc">Load live dangerous.business updates when online (OFF = 100% bundled offline APK)</div>
+            </div>
+            <div class="wiz-mod-check">✓</div>
+          </button>
+        </div>
+      </div>
+
       <div class="sheet-who-footer" style="margin-top:18px;">
         <button id="settings-new-trip-btn" class="btn" type="button">+ Start New Trip</button>
         <button id="settings-go-landing-btn" class="btn" type="button">Landing Page &amp; Docs</button>
@@ -1414,7 +1437,7 @@ big t.text sub=t.formattedDate badge=t.badge</pre>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/lz-string/1.4.4/lz-string.min.js"></script>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="./db-script.js?v=13"></script>
-  <script src="./app.js?v=13"></script>
+  <script src="./db-script.js?v=15"></script>
+  <script src="./app.js?v=15"></script>
 </body>
 </html>

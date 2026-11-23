@@ -484,6 +484,7 @@
     } else {
       updateShareBarUI();
     }
+    pushAndroidTripSnapshot();
   }
 
   function updateShareBarUI() {
@@ -518,6 +519,7 @@
     document.querySelectorAll('.theme-chip[data-theme]').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.theme === currentTheme);
     });
+    try { window.DangerousAndroid?.onThemeChanged?.(currentTheme); } catch {}
   }
 
   function loadBackupsList() {
@@ -1139,6 +1141,12 @@
       document.getElementById('app-view').classList.add('hidden');
       document.getElementById('unlock-error').classList.add('hidden');
       document.getElementById('unlock-password-input').value = '';
+      const bioBtn = document.getElementById('unlock-biometric-btn');
+      if (bioBtn) {
+        let hasBio = false;
+        try { hasBio = Boolean(window.DangerousAndroid?.hasBiometricPasscodes?.()); } catch {}
+        bioBtn.classList.toggle('hidden', !hasBio);
+      }
       document.getElementById('unlock-modal').classList.remove('hidden');
       return;
     }
@@ -1276,6 +1284,14 @@
         : [],
     });
 
+    if (wizState.security === 'encrypted' && pw) {
+      try {
+        if (window.DangerousAndroid?.canUseBiometrics?.()) {
+          window.DangerousAndroid.saveTripPasscode(newTrip.id, pw);
+        }
+      } catch {}
+    }
+
     enterAppWithState(newTrip, wizState.security === 'encrypted' ? pw : null, true);
     await syncStateToUrl('New trip created — share link with the crew!');
   }
@@ -1317,6 +1333,16 @@
     await syncStateToUrl(null);
     const url = window.location.href;
     const text = buildShareMessageText();
+    if (window.DangerousAndroid?.shareText) {
+      try {
+        window.DangerousAndroid.shareText(`${appState?.title || 'Dangerous.Business'} Update`, text, url);
+        dirtyCount = 0;
+        lastDirtyReason = '';
+        updateShareBarUI();
+        closeAllSheets();
+        return;
+      } catch {}
+    }
     if (navigator.share) {
       try {
         await navigator.share({
@@ -1358,53 +1384,80 @@
   // =========================================================
   // LOCATION, GEOCODING & BROWSER OSRM ETA
   // =========================================================
+  function getBestGpsPosition() {
+    return new Promise((resolve, reject) => {
+      if (window.DangerousAndroid?.requestNativeGps) {
+        const reqId = 'gps_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+        window.__nativeGpsCbs = window.__nativeGpsCbs || {};
+        const timer = setTimeout(() => {
+          delete window.__nativeGpsCbs[reqId];
+          reject(new Error('Native GPS timeout'));
+        }, 14000);
+        window.__nativeGpsCbs[reqId] = (lat, lon, speedMps, errMsg) => {
+          clearTimeout(timer);
+          if (errMsg) reject(new Error(errMsg));
+          else resolve({ coords: { latitude: Number(lat), longitude: Number(lon), speed: speedMps != null ? Number(speedMps) : null } });
+        };
+        try {
+          window.DangerousAndroid.requestNativeGps(reqId);
+          return;
+        } catch {
+          clearTimeout(timer);
+          delete window.__nativeGpsCbs[reqId];
+        }
+      }
+      if (!('geolocation' in navigator)) {
+        reject(new Error('Geolocation not supported in this browser'));
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        (pos) => resolve(pos),
+        (err) => reject(err),
+        { enableHighAccuracy: true, timeout: 12000, maximumAge: 5000 }
+      );
+    });
+  }
+
   async function stampMyGpsLocation() {
-    if (!('geolocation' in navigator)) {
-      showToast('Geolocation not supported in this browser');
-      return;
-    }
     const btn = document.getElementById('gps-snap-btn');
     if (btn) btn.textContent = 'Locating...';
 
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        const { latitude: lat, longitude: lon, speed } = pos.coords;
-        appState.location.lat = Number(lat.toFixed(5));
-        appState.location.lon = Number(lon.toFixed(5));
-        appState.location.speedMph = Number.isFinite(speed) && speed >= 0 ? Math.round(speed * 2.23694) : 0;
-        appState.location.reportedBy = currentUser;
-        appState.location.updatedAt = new Date().toISOString();
+    try {
+      const pos = await getBestGpsPosition();
+      const { latitude: lat, longitude: lon, speed } = pos.coords;
+      appState.location.lat = Number(lat.toFixed(5));
+      appState.location.lon = Number(lon.toFixed(5));
+      appState.location.speedMph = Number.isFinite(speed) && speed >= 0 ? Math.round(speed * 2.23694) : 0;
+      appState.location.reportedBy = currentUser;
+      appState.location.updatedAt = new Date().toISOString();
 
-        try {
-          const b = await fetch(
-            `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=en`
-          ).then((r) => r.json());
-          const rawCity = b.city || b.locality;
-          const city = rawCity
-            ? rawCity.replace(/^(Charter\s+)?Township\s+of\s+/i, '').replace(/^(City|Village|Town)\s+of\s+/i, '').trim()
-            : null;
-          const reg = b.principalSubdivisionCode ? b.principalSubdivisionCode.replace(/^US-/, '') : b.principalSubdivision;
-          appState.location.whereAreWe = city ? `Near ${city}${reg ? ', ' + reg : ''}` : `${lat.toFixed(3)}, ${lon.toFixed(3)}`;
-        } catch {
-          appState.location.whereAreWe = `${lat.toFixed(3)}, ${lon.toFixed(3)}`;
-        }
+      try {
+        const b = await fetch(
+          `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=en`
+        ).then((r) => r.json());
+        const rawCity = b.city || b.locality;
+        const city = rawCity
+          ? rawCity.replace(/^(Charter\s+)?Township\s+of\s+/i, '').replace(/^(City|Village|Town)\s+of\s+/i, '').trim()
+          : null;
+        const reg = b.principalSubdivisionCode ? b.principalSubdivisionCode.replace(/^US-/, '') : b.principalSubdivision;
+        appState.location.whereAreWe = city ? `Near ${city}${reg ? ', ' + reg : ''}` : `${lat.toFixed(3)}, ${lon.toFixed(3)}`;
+      } catch {
+        appState.location.whereAreWe = `${lat.toFixed(3)}, ${lon.toFixed(3)}`;
+      }
 
-        if (appState.trip.destination) {
-          await computeBrowserRouteEta(lat, lon);
-        }
+      if (appState.trip.destination) {
+        await computeBrowserRouteEta(lat, lon);
+      }
 
-        if (btn) btn.textContent = '📍 Update GPS';
-        renderHero();
-        renderStops();
-        updateMap();
-        await syncStateToUrl(`${currentUser} updated GPS (${appState.location.whereAreWe})`);
-      },
-      () => {
-        if (btn) btn.textContent = '📍 Update GPS';
-        showToast('Please allow location access in your browser');
-      },
-      { enableHighAccuracy: true, timeout: 12000, maximumAge: 5000 }
-    );
+      if (btn) btn.textContent = '📍 Update GPS';
+      renderHero();
+      renderStops();
+      updateMap();
+      await syncStateToUrl(`${currentUser} updated GPS (${appState.location.whereAreWe})`);
+    } catch {
+      if (btn) btn.textContent = '📍 Update GPS';
+      showToast('Please allow location access in your browser or phone settings');
+    }
   }
 
   async function computeBrowserRouteEta(lat, lon) {
@@ -2451,6 +2504,20 @@
         });
       }
     }
+
+    // Android Native Settings
+    const androidSec = document.getElementById('android-native-settings');
+    if (androidSec) {
+      if (window.DangerousAndroid) {
+        androidSec.classList.remove('hidden');
+        try {
+          document.getElementById('android-notif-toggle-btn')?.classList.toggle('active', Boolean(window.DangerousAndroid.isRoadtripNotificationEnabled?.()));
+          document.getElementById('android-liveweb-toggle-btn')?.classList.toggle('active', Boolean(window.DangerousAndroid.isLiveWebMode?.()));
+        } catch {}
+      } else {
+        androidSec.classList.add('hidden');
+      }
+    }
   }
 
   function updateBadges() {
@@ -2471,6 +2538,7 @@
   // =========================================================
   function isStandalone() {
     return (
+      Boolean(window.DangerousAndroid) ||
       window.matchMedia?.('(display-mode: standalone)').matches ||
       window.matchMedia?.('(display-mode: fullscreen)').matches ||
       window.navigator.standalone === true
@@ -2521,6 +2589,26 @@
     openInstallGuideSheet();
   }
 
+  function pushAndroidTripSnapshot() {
+    if (!appState || !window.DangerousAndroid?.updateTripSnapshot) return;
+    try {
+      const snap = {
+        tripId: appState.id,
+        title: appState.title || 'Dangerous.Business',
+        whereAreWe: appState.location?.whereAreWe || '',
+        etaText: document.getElementById('hero-time-left')?.textContent || '—',
+        etaBadge: document.getElementById('hero-eta-badge')?.textContent || '',
+        nextStop: document.getElementById('m-next-stop')?.textContent || '',
+        totalSpent: document.getElementById('home-total-spent')?.textContent || '$0.00',
+        myBalance: document.getElementById('home-my-balance')?.textContent || '',
+        encrypted: Boolean(appState.encrypted),
+        dirtyCount,
+        currentUrl: window.location.href,
+      };
+      window.DangerousAndroid.updateTripSnapshot(JSON.stringify(snap));
+    } catch {}
+  }
+
   function renderAll() {
     if (!appState) return;
     applyModuleVisibility();
@@ -2536,6 +2624,7 @@
     updateBadges();
     updateInstallUI();
     updateShareBarUI();
+    pushAndroidTripSnapshot();
   }
 
   async function copyAiRecipePrompt() {
@@ -2853,6 +2942,11 @@
       const pw = document.getElementById('unlock-password-input').value;
       try {
         const decrypted = await decryptHashToState(pendingEncryptedPayload, pw);
+        try {
+          if (window.DangerousAndroid?.canUseBiometrics?.()) {
+            window.DangerousAndroid.saveTripPasscode(decrypted.id, pw);
+          }
+        } catch {}
         if (pendingAiPatchObj) {
           if (!loadLocalByTripId(decrypted.id)) saveStateToLocal(decrypted);
           const patched = applyAiPatchToState(decrypted, pendingAiPatchObj);
@@ -2864,6 +2958,10 @@
       } catch {
         document.getElementById('unlock-error').classList.remove('hidden');
       }
+    });
+
+    document.getElementById('unlock-biometric-btn')?.addEventListener('click', () => {
+      try { window.DangerousAndroid?.requestBiometricPasscodes?.(); } catch {}
     });
 
     // Welcome Splash
@@ -2946,33 +3044,26 @@
       document.getElementById('pin-title-input').placeholder = 'e.g. Main Stage Clocktower, Hotel Lobby...';
     });
 
-    document.getElementById('pin-snap-gps-btn')?.addEventListener('click', () => {
-      if (!('geolocation' in navigator)) {
-        showToast('Geolocation not supported in this browser');
-        return;
-      }
+    document.getElementById('pin-snap-gps-btn')?.addEventListener('click', async () => {
       const btn = document.getElementById('pin-snap-gps-btn');
       btn.textContent = 'Locating...';
-      navigator.geolocation.getCurrentPosition(
-        async (pos) => {
-          const lat = Number(pos.coords.latitude.toFixed(5));
-          const lon = Number(pos.coords.longitude.toFixed(5));
-          let label = `${lat}, ${lon}`;
-          try {
-            const b = await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=en`).then((r) => r.json());
-            if (b.locality || b.city) label = `${b.locality || b.city} (${lat.toFixed(4)}, ${lon.toFixed(4)})`;
-          } catch {}
-          pendingPinCoords = { lat, lon, label };
-          document.getElementById('pin-coords-readout').textContent = `📍 ${label}`;
-          btn.textContent = '📍 Use My Exact GPS';
-          showToast('Locked onto your exact GPS coordinates!');
-        },
-        () => {
-          btn.textContent = '📍 Use My Exact GPS';
-          showToast('Could not read GPS — using trip location');
-        },
-        { enableHighAccuracy: true, timeout: 10000 }
-      );
+      try {
+        const pos = await getBestGpsPosition();
+        const lat = Number(pos.coords.latitude.toFixed(5));
+        const lon = Number(pos.coords.longitude.toFixed(5));
+        let label = `${lat}, ${lon}`;
+        try {
+          const b = await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=en`).then((r) => r.json());
+          if (b.locality || b.city) label = `${b.locality || b.city} (${lat.toFixed(4)}, ${lon.toFixed(4)})`;
+        } catch {}
+        pendingPinCoords = { lat, lon, label };
+        document.getElementById('pin-coords-readout').textContent = `📍 ${label}`;
+        btn.textContent = '📍 Use My Exact GPS';
+        showToast('Locked onto your exact GPS coordinates!');
+      } catch {
+        btn.textContent = '📍 Use My Exact GPS';
+        showToast('Could not read GPS — using trip location');
+      }
     });
 
     const runPinPlaceSearch = async () => {
@@ -3135,6 +3226,11 @@
         activePassword = pw;
         appState.encrypted = true;
         try { sessionStorage.setItem(`db_pw_${appState.id}`, pw); } catch {}
+        try {
+          if (window.DangerousAndroid?.canUseBiometrics?.()) {
+            window.DangerousAndroid.saveTripPasscode(appState.id, pw);
+          }
+        } catch {}
         await syncStateToUrl('Enabled AES-256 URL password encryption');
       } else {
         activePassword = null;
@@ -3207,6 +3303,23 @@
     });
     window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredInstallPrompt = e; updateInstallUI(); });
 
+    // Android Native Feature Toggles
+    document.getElementById('android-notif-toggle-btn')?.addEventListener('click', () => {
+      if (!window.DangerousAndroid?.setRoadtripNotificationEnabled) return;
+      const cur = Boolean(window.DangerousAndroid.isRoadtripNotificationEnabled?.());
+      window.DangerousAndroid.setRoadtripNotificationEnabled(!cur);
+      renderModulesSettingsSheet();
+      pushAndroidTripSnapshot();
+      showToast(!cur ? 'Roadtrip notification enabled!' : 'Roadtrip notification off');
+    });
+    document.getElementById('android-liveweb-toggle-btn')?.addEventListener('click', () => {
+      if (!window.DangerousAndroid?.setLiveWebMode) return;
+      const cur = Boolean(window.DangerousAndroid.isLiveWebMode?.());
+      window.DangerousAndroid.setLiveWebMode(!cur);
+      showToast(!cur ? 'Switching to Live Web Sync Mode...' : 'Switching to Bundled Offline Mode...');
+      setTimeout(() => window.location.reload(), 250);
+    });
+
     // Close sheets & modals on click or Escape
     document.querySelectorAll('.close-sheet-btn').forEach((b) => b.addEventListener('click', closeAllSheets));
     document.querySelectorAll('.sheet-backdrop').forEach((bd) => {
@@ -3220,11 +3333,138 @@
     });
   }
 
+  async function ensureActiveTripForAndroid() {
+    if (appState) return;
+    try {
+      const saved = JSON.parse(localStorage.getItem(LAST_TRIP_STORAGE_KEY) || 'null');
+      if (saved && saved.id) {
+        const cachedPw = sessionStorage.getItem(`db_pw_${saved.id}`) || null;
+        enterAppWithState(saved, cachedPw, true);
+        await syncStateToUrl(null);
+        return;
+      }
+    } catch {}
+    const demo = createDemoTripState();
+    localStorage.setItem(`db_welcomed_${demo.id}`, '1');
+    enterAppWithState(demo, null, true);
+    await syncStateToUrl(null);
+  }
+
+  function registerAndroidBridgeHandlers() {
+    window.__onNativeGpsResult = (reqId, lat, lon, speedMps, errMsg) => {
+      const cb = window.__nativeGpsCbs?.[reqId];
+      if (cb) {
+        delete window.__nativeGpsCbs[reqId];
+        cb(lat, lon, speedMps, errMsg);
+      }
+    };
+
+    window.__onBiometricPasscodes = async (jsonStr) => {
+      if (!pendingEncryptedPayload) return;
+      let candidates = [];
+      try { candidates = JSON.parse(jsonStr || '[]'); } catch {}
+      if (!Array.isArray(candidates) || !candidates.length) {
+        showToast('No saved passcode matched this trip');
+        return;
+      }
+      for (const pw of candidates) {
+        if (!pw) continue;
+        try {
+          const decrypted = await decryptHashToState(pendingEncryptedPayload, String(pw));
+          if (pendingAiPatchObj) {
+            if (!loadLocalByTripId(decrypted.id)) saveStateToLocal(decrypted);
+            const patched = applyAiPatchToState(decrypted, pendingAiPatchObj);
+            pendingAiPatchObj = null;
+            enterAppWithState(patched, String(pw), false);
+          } else {
+            enterAppWithState(decrypted, String(pw), false);
+          }
+          return;
+        } catch {}
+      }
+      document.getElementById('unlock-error')?.classList.remove('hidden');
+      showToast('Saved passcodes did not match this trip');
+    };
+
+    window.__onAndroidDeepLink = (rawUrl) => {
+      if (!rawUrl) return;
+      try {
+        const u = new URL(rawUrl);
+        suppressHashEvent = true;
+        window.history.replaceState(null, '', window.location.pathname + u.search + u.hash);
+        setTimeout(() => { suppressHashEvent = false; }, 50);
+        handleHashRoute();
+      } catch {}
+    };
+
+    window.__onAndroidSharedText = async (text, subject = '') => {
+      const raw = String(text || '').trim();
+      const subj = String(subject || '').trim();
+      if (!raw && !subj) return;
+
+      const tripUrlMatch = raw.match(/(https?:\/\/dangerous\.business\/[^\s]+|dangerous:\/\/[^\s]+)/i);
+      if (tripUrlMatch) {
+        window.__onAndroidDeepLink(tripUrlMatch[1]);
+        return;
+      }
+
+      await ensureActiveTripForAndroid();
+
+      if (/(music\.youtube\.com|open\.spotify\.com|music\.apple\.com)/i.test(raw)) {
+        const urlMatch = raw.match(/https?:\/\/[^\s]+/i);
+        document.getElementById('sheet-playlist-title').value = subj || appState?.music?.playlistTitle || 'Shared Playlist';
+        document.getElementById('sheet-playlist-url').value = urlMatch ? urlMatch[0] : raw;
+        openSheet('sheet-playlist');
+        showToast('Shared playlist ready — tap Save!');
+        return;
+      }
+
+      if (/(maps\.google\.|google\.com\/maps|maps\.app\.goo\.gl|goo\.gl\/maps)/i.test(raw) || /@?-?\d{1,2}\.\d+,\s*-?\d{1,3}\.\d+/.test(raw)) {
+        openPinSheet('meetup');
+        const coordMatch = raw.match(/(-?\d{1,2}\.\d{4,}),\s*(-?\d{1,3}\.\d{4,})/);
+        if (coordMatch) {
+          const lat = Number(coordMatch[1]);
+          const lon = Number(coordMatch[2]);
+          pendingPinCoords = { lat, lon, label: `${lat.toFixed(4)}, ${lon.toFixed(4)}` };
+          document.getElementById('pin-coords-readout').textContent = `📍 ${pendingPinCoords.label}`;
+        }
+        document.getElementById('pin-title-input').value = subj || 'Shared Spot';
+        document.getElementById('pin-note-input').value = raw.slice(0, 180);
+        showToast('Shared location ready to pin!');
+        return;
+      }
+
+      openSheet('sheet-msg');
+      const noteInp = document.getElementById('sheet-msg-input');
+      if (noteInp) {
+        noteInp.value = [subj, raw].filter(Boolean).join(' — ');
+        noteInp.focus();
+      }
+      showToast('Shared text ready — tap Post!');
+    };
+
+    window.__onAndroidAction = async (action) => {
+      await ensureActiveTripForAndroid();
+      if (action === 'QUICK_GPS') {
+        switchTab('home');
+        stampMyGpsLocation();
+      } else if (action === 'QUICK_PIN') {
+        switchTab('home');
+        openPinSheet('parking');
+        document.getElementById('pin-snap-gps-btn')?.click();
+      } else if (action === 'QUICK_SHARE') {
+        switchTab('home');
+        openShareDialog();
+      }
+    };
+  }
+
   function init() {
     applyTheme(currentTheme);
-    if ('serviceWorker' in navigator) {
+    if (!window.DangerousAndroid && 'serviceWorker' in navigator) {
       navigator.serviceWorker.register('./sw.js').catch(() => {});
     }
+    registerAndroidBridgeHandlers();
     bindEvents();
     handleHashRoute();
     setInterval(() => {
